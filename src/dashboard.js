@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Agent } from "./agent.js";
@@ -128,7 +128,7 @@ export function createDashboardServer({ host = "127.0.0.1" } = {}) {
         const html = await readFile(HTML_PATH);
         response.writeHead(200, {
           "content-type": "text/html; charset=utf-8",
-          "content-length": html.length,
+          "content-length": Buffer.byteLength(html),
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
@@ -155,4 +155,11 @@ export function createDashboardServer({ host = "127.0.0.1" } = {}) {
       if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
   };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const dashboard = createDashboardServer();
+  const address = await dashboard.listen(Number(process.env.PORT) || 4173);
+  console.log(`Agent Network dashboard available at ${address.url}`);
+  console.log("Local sandbox only. Do not expose this unauthenticated demo server to the public internet.");
 }
