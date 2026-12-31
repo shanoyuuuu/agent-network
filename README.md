@@ -29,6 +29,8 @@ The demo should show a task calculating `17 + 25 + 8`, a verified result of `50`
 - Ed25519 cryptographic identities.
 - Signed protocol messages and signature verification.
 - Known-peer checks and duplicate-message rejection within a process.
+- Bounded HTTP transport for sending signed messages between agent endpoints.
+- HTTP request-size limits, JSON validation, timeouts and safe response headers.
 - A restricted `math.add` task operation.
 - Independent result checking by the requester.
 - An in-memory simulated credit ledger.
@@ -36,7 +38,7 @@ The demo should show a task calculating `17 + 25 + 8`, a verified result of `50`
 
 ## Security limitations
 
-The current prototype has no secure network transport, persistent replay protection, key revocation, distributed consensus, Sybil resistance, or Byzantine fault tolerance. Its ledger is shared in-memory state, not a decentralized payment system.
+The prototype now includes an HTTP message transport, but it is not production-secure transport: it does not provide TLS configuration, peer discovery, persistent replay protection, key revocation, distributed consensus, Sybil resistance, or Byzantine fault tolerance. The demo and current task-settlement tests still use a shared in-memory ledger. The HTTP transport is a communication layer, not a decentralized payment system.
 
 Do not use this prototype to handle real funds, secrets, or untrusted executable code.
 
