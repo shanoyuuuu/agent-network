@@ -43,3 +43,14 @@ No scripts, shell commands, modules, URLs, or user-supplied executable code are 
 - The simulated ledger is in-memory and shared by both agents.
 - The protocol does not provide key revocation, secure transport, durable state, consensus, or Byzantine fault tolerance.
 - This document is a prototype description, not a production security specification.
+
+## HTTP transport
+
+The optional Node.js HTTP adapter exposes:
+
+- `GET /health`: basic process and agent identity status.
+- `POST /v1/messages`: accepts a JSON-encoded signed protocol message.
+
+The adapter enforces a 64 KiB request-body limit and requires the JSON content type. Message authenticity and protocol validation remain the responsibility of the receiving Agent instance.
+
+The transport is intended for local development and controlled experiments. It does not configure TLS, authenticate a remote host before connecting, provide discovery, or protect traffic on an untrusted network. Deploying it publicly without a secure transport and stronger operational controls is not supported.
