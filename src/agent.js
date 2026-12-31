@@ -11,9 +11,9 @@ function isValidAddInput(input) {
 
 export class Agent {
   constructor({ name, ledger, openingBalance = 0, capabilities = ["math.add"] }) {
-    if (typeof name !== "string" || !name.trim()) {
-      throw new TypeError("Agent name is required.");
-    }
+    if (typeof name !== "string" || !name.trim()) throw new TypeError("Agent name is required.");
+    if (!ledger || typeof ledger.register !== "function") throw new TypeError("A ledger is required.");
+
     this.name = name.trim();
     this.identity = AgentIdentity.generate();
     this.ledger = ledger;
@@ -40,25 +40,22 @@ export class Agent {
   }
 
   createMessage(to, type, payload) {
-    if (!this.peers.has(to)) {
-      throw new Error("Cannot message an unknown peer.");
-    }
+    if (!this.peers.has(to)) throw new Error("Cannot message an unknown peer.");
     return createMessage(this.identity, to, type, payload);
   }
 
   proposeTask(to, { operation, input, reward, taskId = randomUUID() }) {
     if (!this.peers.has(to)) throw new Error("Cannot message an unknown peer.");
+    if (typeof taskId !== "string" || !taskId) throw new Error("Invalid task ID.");
     if (operation !== "math.add" || !isValidAddInput(input)) {
       throw new Error("Unsupported operation or invalid input.");
     }
     if (!Number.isSafeInteger(reward) || reward <= 0) {
       throw new Error("Reward must be a positive safe integer.");
     }
-    if (!this.ledger.canTransfer(this.id, reward)) {
-      throw new Error("Insufficient simulated credits.");
-    }
     if (this.outboundTasks.has(taskId)) throw new Error("Task ID already exists.");
 
+    this.ledger.reserve(taskId, this.id, to, reward);
     this.outboundTasks.set(taskId, {
       providerId: to,
       operation,
@@ -67,28 +64,39 @@ export class Agent {
       status: "proposed"
     });
 
-    return this.createMessage(to, "task.proposed", {
-      taskId, operation, input: [...input], reward
-    });
+    try {
+      return this.createMessage(to, "task.proposed", {
+        taskId, operation, input: [...input], reward
+      });
+    } catch (error) {
+      this.ledger.release(taskId, this.id);
+      this.outboundTasks.delete(taskId);
+      throw error;
+    }
+  }
+
+  cancelTask(taskId) {
+    const task = this.outboundTasks.get(taskId);
+    if (!task || !["proposed", "accepted"].includes(task.status)) {
+      throw new Error("Only a proposed or accepted task can be cancelled.");
+    }
+    this.ledger.release(taskId, this.id);
+    task.status = "cancelled";
+    return true;
   }
 
   receive(message) {
     if (!message || !this.peers.has(message.from)) {
       throw new Error("Message sender is not a known peer.");
     }
-    if (message.to !== this.id) {
-      throw new Error("Message is addressed to another agent.");
-    }
-    if (this.seenMessages.has(message.id)) {
-      throw new Error("Duplicate message rejected.");
-    }
+    if (message.to !== this.id) throw new Error("Message is addressed to another agent.");
+    if (this.seenMessages.has(message.id)) throw new Error("Duplicate message rejected.");
 
     const publicKey = this.peers.get(message.from);
     if (!verifyMessage(message, message.from, publicKey)) {
       throw new Error("Message signature or protocol validation failed.");
     }
-
-    if (!message.payload || typeof message.payload !== "object") {
+    if (!message.payload || typeof message.payload !== "object" || Array.isArray(message.payload)) {
       throw new Error("Message payload is invalid.");
     }
 
@@ -100,12 +108,19 @@ export class Agent {
       if (!task || task.providerId !== message.from || task.status !== "proposed") {
         throw new Error("Unexpected task acceptance.");
       }
+      const reservation = this.ledger.reservationOf(message.payload.taskId);
+      if (!reservation || reservation.from !== this.id || reservation.to !== message.from) {
+        throw new Error("Task reward reservation is missing or invalid.");
+      }
       task.status = "accepted";
       response = { accepted: true, taskId: message.payload.taskId };
     } else if (message.type === "task.result") {
       const task = this.outboundTasks.get(message.payload.taskId);
       if (!task || task.providerId !== message.from || task.status !== "accepted") {
         throw new Error("Unexpected task result.");
+      }
+      if (message.payload.operation !== task.operation || !Number.isSafeInteger(message.payload.result)) {
+        throw new Error("Task result payload is invalid.");
       }
       this.receivedResults.set(message.payload.taskId, message.payload);
       task.status = "result_received";
@@ -129,8 +144,13 @@ export class Agent {
     if (!Number.isSafeInteger(reward) || reward <= 0) {
       throw new Error("Reward must be a positive safe integer.");
     }
-    if (!this.ledger.canTransfer(message.from, reward)) {
-      throw new Error("Requester has insufficient simulated credits.");
+
+    const reservation = this.ledger.reservationOf(taskId);
+    if (!reservation
+      || reservation.from !== message.from
+      || reservation.to !== this.id
+      || reservation.amount !== reward) {
+      throw new Error("Requester has not reserved the exact task reward.");
     }
 
     this.inboundTasks.set(taskId, {
@@ -151,12 +171,11 @@ export class Agent {
     }
 
     const result = task.input.reduce((sum, value) => sum + value, 0);
+    if (!Number.isSafeInteger(result)) throw new Error("Result exceeds the safe integer range.");
     task.status = "completed";
 
     return this.createMessage(task.requesterId, "task.result", {
-      taskId,
-      operation: task.operation,
-      result
+      taskId, operation: task.operation, result
     });
   }
 
@@ -164,11 +183,9 @@ export class Agent {
     const task = this.outboundTasks.get(taskId);
     const received = this.receivedResults.get(taskId);
     if (!task || task.status !== "result_received" || !received) return false;
-    if (received.operation !== task.operation || !Number.isSafeInteger(received.result)) {
-      return false;
-    }
+    if (received.operation !== task.operation || !Number.isSafeInteger(received.result)) return false;
     const expected = task.input.reduce((sum, value) => sum + value, 0);
-    return received.result === expected;
+    return Number.isSafeInteger(expected) && received.result === expected;
   }
 
   settleVerifiedTask(taskId) {
@@ -176,9 +193,7 @@ export class Agent {
     if (!task || task.status !== "result_received" || !this.verifyResult(taskId)) {
       throw new Error("Task result has not been independently verified.");
     }
-    const settlement = this.ledger.settleTask(
-      taskId, this.id, task.providerId, task.reward
-    );
+    const settlement = this.ledger.settleTask(taskId, this.id, task.providerId, task.reward);
     task.status = "settled";
     return settlement;
   }
