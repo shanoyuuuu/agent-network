@@ -128,29 +128,28 @@ test("agents exchange signed messages over the HTTP transport", async () => {
   const provider = new Agent({ name: "HTTP provider", ledger });
   requester.connect(provider);
 
-  const endpoint = createAgentHttpServer(provider);
-  const address = await endpoint.listen();
+  const requesterEndpoint = createAgentHttpServer(requester);
+  const providerEndpoint = createAgentHttpServer(provider);
+  const requesterAddress = await requesterEndpoint.listen();
+  const providerAddress = await providerEndpoint.listen();
+
   try {
     const proposal = requester.proposeTask(provider.id, {
-      taskId: "http-task-001",
-      operation: "math.add",
-      input: [10, 20, 12],
-      reward: 5
+      taskId: "http-task-001", operation: "math.add", input: [10, 20, 12], reward: 5
     });
 
-    const acceptance = await sendAgentMessage(address.url, proposal);
+    const acceptance = await sendAgentMessage(providerAddress.url, proposal);
     assert.equal(requester.receive(acceptance).accepted, true);
 
     const result = provider.executeTask("http-task-001");
-    const acknowledgement = await sendAgentMessage(
-      address.url,
-      requester.createMessage(provider.id, "task.result.ack", { taskId: "http-task-001" })
-    ).catch(() => null);
-    assert.equal(acknowledgement, null);
+    const acknowledgement = await sendAgentMessage(requesterAddress.url, result);
+    assert.equal(acknowledgement.received, true);
+    assert.equal(requester.verifyResult("http-task-001"), true);
 
-    assert.equal(result.payload.result, 42);
+    const settlement = requester.settleVerifiedTask("http-task-001");
+    assert.equal(settlement.amount, 5);
   } finally {
-    await endpoint.close();
+    await Promise.all([requesterEndpoint.close(), providerEndpoint.close()]);
   }
 });
 
