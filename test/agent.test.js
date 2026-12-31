@@ -85,3 +85,38 @@ test("a requester cannot settle before a valid result is received", () => {
     /not been independently verified/
   );
 });
+
+test("task proposals reserve credits and prevent overspending", () => {
+  const ledger = new SimulatedLedger();
+  const requester = new Agent({ name: "Requester", ledger, openingBalance: 20 });
+  const provider = new Agent({ name: "Provider", ledger });
+  requester.connect(provider);
+
+  requester.proposeTask(provider.id, {
+    taskId: "reserved-15", operation: "math.add", input: [1, 2], reward: 15
+  });
+
+  assert.equal(ledger.balanceOf(requester.id), 20);
+  assert.equal(ledger.reservedBalanceOf(requester.id), 15);
+  assert.equal(ledger.availableBalanceOf(requester.id), 5);
+
+  assert.throws(() => requester.proposeTask(provider.id, {
+    taskId: "would-overspend", operation: "math.add", input: [3, 4], reward: 6
+  }), /Insufficient available simulated credits/);
+});
+
+test("cancelling a proposed task releases its reservation", () => {
+  const ledger = new SimulatedLedger();
+  const requester = new Agent({ name: "Requester", ledger, openingBalance: 20 });
+  const provider = new Agent({ name: "Provider", ledger });
+  requester.connect(provider);
+
+  requester.proposeTask(provider.id, {
+    taskId: "cancel-me", operation: "math.add", input: [1, 2], reward: 12
+  });
+  assert.equal(ledger.availableBalanceOf(requester.id), 8);
+
+  requester.cancelTask("cancel-me");
+  assert.equal(ledger.availableBalanceOf(requester.id), 20);
+  assert.equal(requester.outboundTasks.get("cancel-me").status, "cancelled");
+});
