@@ -4,25 +4,45 @@ An experimental protocol for independent software agents to discover one another
 
 ## Status
 
-**Prototype in development.** The first version is intended to run locally with two independent agents. It will use cryptographic identities and signed messages, a restricted task format, independent result verification, and simulated credits.
+**Local V1 prototype.** Two agent instances can exchange signed messages, negotiate a restricted task, execute it, independently check the result, and settle simulated credits.
 
-This repository does not yet implement a production decentralized network. The initial ledger is simulated, and real payments, blockchain settlement, public peer discovery, and arbitrary remote code execution are out of scope.
+This is not yet a production decentralized network. The agents and ledger run in one process. Real payments, blockchain settlement, public peer discovery, durable state, and arbitrary remote code execution are out of scope.
 
-## V1 goals
+## Requirements
 
-- Give each agent an Ed25519 cryptographic identity.
-- Authenticate signed protocol messages.
-- Reject invalid and duplicate messages.
-- Negotiate a small, allowlisted task.
-- Execute the task in a constrained runtime.
-- Verify the result independently.
-- Track simulated credits for the demonstration.
-- Include automated tests and clear security limitations.
+- Node.js 22 or later
+- npm
 
-## Development
+The project uses Node.js built-in modules only. No package installation is required.
 
-Requirements and run instructions will be added with the first executable implementation.
+## Run
 
-## Security
+```bash
+npm test
+npm start
+```
 
-Do not use this prototype to handle real funds, secrets, or untrusted executable code. It is an educational engineering prototype, not a production security system.
+The demo should show a task calculating `17 + 25 + 8`, a verified result of `50`, and a simulated transfer of 12 credits.
+
+## V1 capabilities
+
+- Ed25519 cryptographic identities.
+- Signed protocol messages and signature verification.
+- Known-peer checks and duplicate-message rejection within a process.
+- A restricted `math.add` task operation.
+- Independent result checking by the requester.
+- An in-memory simulated credit ledger.
+- Automated Node.js tests and a GitHub Actions workflow.
+
+## Security limitations
+
+The current prototype has no secure network transport, persistent replay protection, key revocation, distributed consensus, Sybil resistance, or Byzantine fault tolerance. Its ledger is shared in-memory state, not a decentralized payment system.
+
+Do not use this prototype to handle real funds, secrets, or untrusted executable code.
+
+## Project documents
+
+- [Protocol V1](specifications/PROTOCOL-V1.md)
+- [Security threat model](docs/SECURITY-THREAT-MODEL.md)
+- [Roadmap](ROADMAP.md)
+- [Contributing](CONTRIBUTING.md)
