@@ -1,0 +1,14 @@
+{
+  "name": "agent-network",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "An experimental protocol for authenticated collaboration between independent agents.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/demo.js",
+    "test": "node --test"
+  }
+}
