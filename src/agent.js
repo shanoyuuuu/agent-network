@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { AgentIdentity } from "./identity.js";
 import { createMessage, verifyMessage } from "./protocol.js";
 
@@ -20,6 +21,7 @@ export class Agent {
     this.peers = new Map();
     this.seenMessages = new Set();
     this.inboundTasks = new Map();
+    this.outboundTasks = new Map();
     this.receivedResults = new Map();
 
     ledger.register(this.identity.id, openingBalance);
@@ -44,6 +46,32 @@ export class Agent {
     return createMessage(this.identity, to, type, payload);
   }
 
+  proposeTask(to, { operation, input, reward, taskId = randomUUID() }) {
+    if (!this.peers.has(to)) throw new Error("Cannot message an unknown peer.");
+    if (operation !== "math.add" || !isValidAddInput(input)) {
+      throw new Error("Unsupported operation or invalid input.");
+    }
+    if (!Number.isSafeInteger(reward) || reward <= 0) {
+      throw new Error("Reward must be a positive safe integer.");
+    }
+    if (!this.ledger.canTransfer(this.id, reward)) {
+      throw new Error("Insufficient simulated credits.");
+    }
+    if (this.outboundTasks.has(taskId)) throw new Error("Task ID already exists.");
+
+    this.outboundTasks.set(taskId, {
+      providerId: to,
+      operation,
+      input: [...input],
+      reward,
+      status: "proposed"
+    });
+
+    return this.createMessage(to, "task.proposed", {
+      taskId, operation, input: [...input], reward
+    });
+  }
+
   receive(message) {
     if (!message || !this.peers.has(message.from)) {
       throw new Error("Message sender is not a known peer.");
@@ -60,24 +88,38 @@ export class Agent {
       throw new Error("Message signature or protocol validation failed.");
     }
 
-    this.seenMessages.add(message.id);
+    if (!message.payload || typeof message.payload !== "object") {
+      throw new Error("Message payload is invalid.");
+    }
 
+    let response;
     if (message.type === "task.proposed") {
-      return this.#receiveProposal(message);
-    }
-    if (message.type === "task.accepted") {
-      return { accepted: true, taskId: message.payload.taskId };
-    }
-    if (message.type === "task.result") {
+      response = this.#receiveProposal(message);
+    } else if (message.type === "task.accepted") {
+      const task = this.outboundTasks.get(message.payload.taskId);
+      if (!task || task.providerId !== message.from || task.status !== "proposed") {
+        throw new Error("Unexpected task acceptance.");
+      }
+      task.status = "accepted";
+      response = { accepted: true, taskId: message.payload.taskId };
+    } else if (message.type === "task.result") {
+      const task = this.outboundTasks.get(message.payload.taskId);
+      if (!task || task.providerId !== message.from || task.status !== "accepted") {
+        throw new Error("Unexpected task result.");
+      }
       this.receivedResults.set(message.payload.taskId, message.payload);
-      return { received: true, taskId: message.payload.taskId };
+      task.status = "result_received";
+      response = { received: true, taskId: message.payload.taskId };
+    } else {
+      throw new Error("Unsupported message type.");
     }
 
-    throw new Error("Unsupported message type.");
+    this.seenMessages.add(message.id);
+    return response;
   }
 
   #receiveProposal(message) {
-    const { taskId, operation, input, reward } = message.payload ?? {};
+    const { taskId, operation, input, reward } = message.payload;
     if (typeof taskId !== "string" || !taskId) throw new Error("Invalid task ID.");
     if (this.inboundTasks.has(taskId)) throw new Error("Task already exists.");
     if (operation !== "math.add" || !this.capabilities.has(operation)) {
@@ -108,7 +150,6 @@ export class Agent {
       throw new Error("Task is not accepted or does not exist.");
     }
 
-    // Only the explicitly allowlisted operation is executable.
     const result = task.input.reduce((sum, value) => sum + value, 0);
     task.status = "completed";
 
@@ -119,11 +160,26 @@ export class Agent {
     });
   }
 
-  verifyResult(taskId, result) {
-    const task = this.inboundTasks.get(taskId);
-    if (!task || task.status !== "completed") return false;
-    if (!Number.isSafeInteger(result)) return false;
+  verifyResult(taskId) {
+    const task = this.outboundTasks.get(taskId);
+    const received = this.receivedResults.get(taskId);
+    if (!task || task.status !== "result_received" || !received) return false;
+    if (received.operation !== task.operation || !Number.isSafeInteger(received.result)) {
+      return false;
+    }
     const expected = task.input.reduce((sum, value) => sum + value, 0);
-    return result === expected;
+    return received.result === expected;
+  }
+
+  settleVerifiedTask(taskId) {
+    const task = this.outboundTasks.get(taskId);
+    if (!task || task.status !== "result_received" || !this.verifyResult(taskId)) {
+      throw new Error("Task result has not been independently verified.");
+    }
+    const settlement = this.ledger.settleTask(
+      taskId, this.id, task.providerId, task.reward
+    );
+    task.status = "settled";
+    return settlement;
   }
 }
