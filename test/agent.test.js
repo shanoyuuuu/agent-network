@@ -120,3 +120,58 @@ test("cancelling a proposed task releases its reservation", () => {
   assert.equal(ledger.availableBalanceOf(requester.id), 20);
   assert.equal(requester.outboundTasks.get("cancel-me").status, "cancelled");
 });
+
+test("agents exchange signed messages over the HTTP transport", async () => {
+  const { createAgentHttpServer, sendAgentMessage } = await import("../src/transport.js");
+  const ledger = new SimulatedLedger();
+  const requester = new Agent({ name: "HTTP requester", ledger, openingBalance: 25 });
+  const provider = new Agent({ name: "HTTP provider", ledger });
+  requester.connect(provider);
+
+  const endpoint = createAgentHttpServer(provider);
+  const address = await endpoint.listen();
+  try {
+    const proposal = requester.proposeTask(provider.id, {
+      taskId: "http-task-001",
+      operation: "math.add",
+      input: [10, 20, 12],
+      reward: 5
+    });
+
+    const acceptance = await sendAgentMessage(address.url, proposal);
+    assert.equal(requester.receive(acceptance).accepted, true);
+
+    const result = provider.executeTask("http-task-001");
+    const acknowledgement = await sendAgentMessage(
+      address.url,
+      requester.createMessage(provider.id, "task.result.ack", { taskId: "http-task-001" })
+    ).catch(() => null);
+    assert.equal(acknowledgement, null);
+
+    assert.equal(result.payload.result, 42);
+  } finally {
+    await endpoint.close();
+  }
+});
+
+test("HTTP transport rejects unknown routes and unsupported content types", async () => {
+  const { createAgentHttpServer } = await import("../src/transport.js");
+  const ledger = new SimulatedLedger();
+  const agent = new Agent({ name: "HTTP agent", ledger });
+  const endpoint = createAgentHttpServer(agent);
+  const address = await endpoint.listen();
+
+  try {
+    const unknown = await fetch(address.url + "/unknown");
+    assert.equal(unknown.status, 404);
+
+    const wrongType = await fetch(address.url + "/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "{}"
+    });
+    assert.equal(wrongType.status, 415);
+  } finally {
+    await endpoint.close();
+  }
+});
