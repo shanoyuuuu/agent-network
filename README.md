@@ -24,7 +24,7 @@ npm start
 
 The demo should show a task calculating `17 + 25 + 8`, a verified result of `50`, and a simulated transfer of 12 credits.
 
-## V1 capabilities
+## Dashboard\n\nRun `npm run start:dashboard` and open `http://127.0.0.1:4173`. The local control room displays two demo agents, simulated balances, recent tasks and activity. You can submit a bounded `math.add` task and watch the proposal, acceptance, execution, independent verification and simulated settlement. State is in memory and resets when the server stops. The dashboard binds to localhost by default and has no authentication; do not expose it directly to the public internet.\n\n## V1 capabilities
 
 - Ed25519 cryptographic identities.
 - Signed protocol messages and signature verification.
@@ -34,7 +34,7 @@ The demo should show a task calculating `17 + 25 + 8`, a verified result of `50`
 - A restricted `math.add` task operation.
 - Independent result checking by the requester.
 - An in-memory simulated credit ledger.
-- Automated Node.js tests and a GitHub Actions workflow.
+- A local browser dashboard with a task API and automated dashboard tests.\n- Automated Node.js tests and a GitHub Actions workflow.
 
 ## Security limitations
 
